@@ -41,26 +41,58 @@ describe("transports", () => {
     await expect(choisirImprimante("usb")).rejects.toThrow("Aucune imprimante choisie.");
   });
 
-  it("port série : ouvert à la vitesse réglée, refermé après l'envoi", async () => {
+  it("port série : ouvert à la vitesse réglée, et laissé ouvert entre deux tickets", async () => {
     materiel = fauxMateriel();
     const associee = await choisirImprimante("serie");
     expect(associee).toMatchObject({ vendorId: 0x1a86, productId: 0x7523 });
     await envoyer("serie", associee, OCTETS, 115200);
-    expect(materiel.journal).toEqual(["serie:open:115200", "serie:close"]);
-    expect(materiel.recus).toEqual([OCTETS]);
+    await envoyer("serie", associee, OCTETS, 115200);
+    // Refermer juste après l'écriture coupait la liaison Bluetooth avant que le ticket arrive.
+    expect(materiel.journal).toEqual(["serie:open:115200", "serie:ecrit", "serie:ecrit"]);
+    expect(materiel.recus).toEqual([OCTETS, OCTETS]);
+
+    // Vitesse changée : le port est rouvert.
+    await envoyer("serie", associee, OCTETS, 9600);
+    expect(materiel.journal.slice(3)).toEqual(["serie:close", "serie:open:9600", "serie:ecrit"]);
   });
 
-  it("port série : une imprimante Bluetooth appairée ne prend pas le port d'un autre appareil USB", async () => {
+  it("port série : imprimante perdue pendant l'envoi → port refermé, rouvert au ticket suivant", async () => {
+    materiel = fauxMateriel();
+    const associee = await choisirImprimante("serie");
+    await envoyer("serie", associee, OCTETS, 9600);
+    materiel.panne = Object.assign(new Error("The device has been lost."), { name: "NetworkError" });
+    await expect(envoyer("serie", associee, OCTETS, 9600)).rejects.toThrow(/allumée.*device has been lost/);
+    await envoyer("serie", associee, OCTETS, 9600);
+    expect(materiel.journal).toEqual(["serie:open:9600", "serie:ecrit", "serie:close", "serie:open:9600", "serie:ecrit"]);
+  });
+
+  it("port série : une imprimante Bluetooth appairée ne prend pas le port d'un autre appareil", async () => {
     materiel = fauxMateriel(["serie"], { ports: ["usb", "bluetooth"] });
     const associee = await choisirImprimante("serie");
     expect(associee).toEqual({ nom: "Port série (Bluetooth ou intégré)" });
     await envoyer("serie", associee, OCTETS, 9600);
-    expect(materiel.journal).toEqual(["serie-bt:open:9600", "serie-bt:close"]);
+    expect(materiel.journal).toEqual(["serie-bt:open:9600", "serie-bt:ecrit"]);
 
     // Associée en USB-série : le port Bluetooth ne convient pas.
+    oublierBluetooth();
     materiel.journal = [];
     await envoyer("serie", { nom: "CH340", vendorId: 0x1a86, productId: 0x7523 }, OCTETS, 9600);
-    expect(materiel.journal).toEqual(["serie:open:9600", "serie:close"]);
+    expect(materiel.journal).toEqual(["serie:open:9600", "serie:ecrit"]);
+  });
+
+  it("port série : port Bluetooth de Chrome et port rfcomm du système ne se confondent pas", async () => {
+    // Le sélecteur rend le dernier : le port de Chrome.
+    materiel = fauxMateriel(["serie"], { ports: ["bluetooth", "chrome-bt"] });
+    const associee = await choisirImprimante("serie");
+    expect(associee).toEqual({ nom: "Imprimante Bluetooth (port série)", bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb" });
+    oublierBluetooth(); // après un rechargement
+    await envoyer("serie", associee, OCTETS, 9600);
+    expect(materiel.journal).toEqual(["serie-chrome:open:9600", "serie-chrome:ecrit"]);
+
+    oublierBluetooth();
+    materiel.journal = [];
+    await envoyer("serie", { nom: "Port série (Bluetooth ou intégré)" }, OCTETS, 9600);
+    expect(materiel.journal).toEqual(["serie-bt:open:9600", "serie-bt:ecrit"]);
   });
 
   it("Bluetooth sans accusé de réception : une pause entre deux morceaux", async () => {

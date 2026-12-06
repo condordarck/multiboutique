@@ -25,13 +25,13 @@ const MODES: { valeur: ModeImpression; libelle: string; aide: string }[] = [
     valeur: "bluetooth",
     libelle: "Bluetooth",
     aide:
-      "Imprimante Bluetooth basse consommation (la plupart des imprimantes portables récentes). Chrome ne la retient pas d'une session à l'autre : après un rechargement, le premier ticket redemande de la choisir.",
+      "Imprimante Bluetooth basse consommation (BLE). Si votre imprimante n'apparaît pas dans la liste, elle est sans doute en Bluetooth « classique » : utilisez le mode Port série. Chrome ne la retient pas d'une session à l'autre : après un rechargement, le premier ticket redemande de la choisir.",
   },
   {
     valeur: "serie",
     libelle: "Port série",
     aide:
-      "Imprimante Bluetooth « classique » appairée dans le système (elle apparaît comme un port COM), ou imprimante USB vue comme port série. Ordinateur seulement.",
+      "Imprimante Bluetooth « classique » (la plupart des petites imprimantes portables), ou imprimante USB vue comme port série. Appairez d'abord l'imprimante dans les réglages Bluetooth de l'appareil (code souvent 0000 ou 1234). Sur Android : Chrome 137 ou plus récent.",
   },
 ];
 
@@ -107,7 +107,7 @@ export function ReglagesImpression() {
               />
               {direct && !modeDisponible(direct) && (
                 <p role="alert" className="m-0 font-semibold text-danger">
-                  Ce navigateur ne permet pas ce mode : utilisez Chrome ou Edge (sur ordinateur, ou Chrome sur Android hors port série).
+                  Ce navigateur ne permet pas ce mode : utilisez Chrome ou Edge sur ordinateur, ou Chrome à jour sur Android.
                 </p>
               )}
               {direct && modeDisponible(direct) && (

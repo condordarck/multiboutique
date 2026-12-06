@@ -10,6 +10,8 @@ export interface ImprimanteAssociee {
   vendorId?: number;
   productId?: number;
   serialNumber?: string;
+  /** Port série Bluetooth ouvert par Chrome (et non par le système). */
+  bluetoothServiceClassId?: string;
 }
 
 export interface ReglagesImpression {

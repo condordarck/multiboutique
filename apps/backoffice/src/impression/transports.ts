@@ -39,7 +39,7 @@ interface AppareilBle {
   };
 }
 interface PortSerie {
-  getInfo(): { usbVendorId?: number; usbProductId?: number };
+  getInfo(): { usbVendorId?: number; usbProductId?: number; bluetoothServiceClassId?: string | number };
   open(options: { baudRate: number }): Promise<void>;
   close(): Promise<void>;
   writable: WritableStream<Uint8Array> | null;
@@ -71,8 +71,11 @@ function traduire(erreur: unknown): ErreurImpression {
   const nom = (erreur as { name?: string })?.name;
   if (nom === "NotFoundError") return new ErreurImpression("Aucune imprimante choisie.");
   if (nom === "SecurityError" || nom === "NetworkError" || nom === "InvalidStateError") {
+    // Le détail technique aide le support à distinguer les cas.
+    const detail = (erreur as Error)?.message;
     return new ErreurImpression(
-      "Impossible d'accéder à l'imprimante : est-elle allumée, branchée, et libre (pas utilisée par un autre programme ou un pilote) ?"
+      "Impossible d'accéder à l'imprimante : est-elle allumée, branchée, et libre (pas utilisée par un autre programme ou un pilote) ?" +
+        (detail ? ` (${detail})` : "")
     );
   }
   return new ErreurImpression(`L'imprimante n'a pas répondu (${(erreur as Error)?.message ?? "erreur inconnue"}).`);
@@ -163,8 +166,27 @@ async function envoyerBle(appareil: AppareilBle, octets: Uint8Array) {
 
 // ---- Port série ----
 
+/**
+ * Port laissé ouvert entre deux tickets. Le refermer juste après l'écriture
+ * perd le ticket : sur un port Bluetooth (rfcomm), les octets sont encore en
+ * route quand la fermeture coupe la liaison, et l'imprimante ne reçoit rien.
+ */
+let portOuvert: { port: PortSerie; vitesse: number } | null = null;
+// Port choisi pendant la session : plusieurs ports Bluetooth se ressemblent.
+let portChoisi: PortSerie | null = null;
+
+async function fermerPort() {
+  const ouvert = portOuvert;
+  portOuvert = null;
+  await ouvert?.port.close().catch(() => {});
+}
+
 async function envoyerSerie(port: PortSerie, octets: Uint8Array, vitesse: number) {
-  await port.open({ baudRate: vitesse });
+  if (portOuvert && (portOuvert.port !== port || portOuvert.vitesse !== vitesse)) await fermerPort();
+  if (!portOuvert) {
+    await port.open({ baudRate: vitesse });
+    portOuvert = { port, vitesse };
+  }
   try {
     const ecrivain = port.writable!.getWriter();
     try {
@@ -172,16 +194,22 @@ async function envoyerSerie(port: PortSerie, octets: Uint8Array, vitesse: number
     } finally {
       ecrivain.releaseLock();
     }
-  } finally {
-    await port.close().catch(() => {});
+  } catch (erreur) {
+    // Imprimante éteinte ou hors de portée : le prochain ticket rouvre le port.
+    await fermerPort();
+    throw erreur;
   }
 }
 
 const decrireSerie = (p: PortSerie): ImprimanteAssociee => {
   const info = p.getInfo();
-  return info.usbVendorId !== undefined
-    ? { nom: `Port série USB ${info.usbVendorId.toString(16)}:${(info.usbProductId ?? 0).toString(16)}`, vendorId: info.usbVendorId, productId: info.usbProductId }
-    : { nom: "Port série (Bluetooth ou intégré)" };
+  if (info.usbVendorId !== undefined) {
+    return { nom: `Port série USB ${info.usbVendorId.toString(16)}:${(info.usbProductId ?? 0).toString(16)}`, vendorId: info.usbVendorId, productId: info.usbProductId };
+  }
+  if (info.bluetoothServiceClassId !== undefined) {
+    return { nom: "Imprimante Bluetooth (port série)", bluetoothServiceClassId: String(info.bluetoothServiceClassId) };
+  }
+  return { nom: "Port série (Bluetooth ou intégré)" };
 };
 
 // ---- Choix et envoi ----
@@ -191,7 +219,10 @@ export async function choisirImprimante(mode: ModeDirect): Promise<ImprimanteAss
   const n = materiel();
   try {
     if (mode === "usb") return decrireUsb(await n.usb!.requestDevice({ filters: [] }));
-    if (mode === "serie") return decrireSerie(await n.serial!.requestPort());
+    if (mode === "serie") {
+      portChoisi = await n.serial!.requestPort();
+      return decrireSerie(portChoisi);
+    }
     appareilBle = await n.bluetooth!.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES_BLE });
     return { nom: appareilBle.name || "Imprimante Bluetooth" };
   } catch (erreur) {
@@ -208,6 +239,17 @@ const correspond = (associee: ImprimanteAssociee, vendorId?: number, productId?:
     ? vendorId === undefined
     : associee.vendorId === vendorId && associee.productId === productId && (!associee.serialNumber || associee.serialNumber === serie);
 
+/** Port série associé : celui choisi pendant la session, sinon le premier qui correspond. */
+function portAssocie(ports: PortSerie[], associee: ImprimanteAssociee): PortSerie | undefined {
+  const convient = (p: PortSerie) => {
+    const info = p.getInfo();
+    const bluetooth = info.bluetoothServiceClassId === undefined ? undefined : String(info.bluetoothServiceClassId);
+    return correspond(associee, info.usbVendorId, info.usbProductId) && bluetooth === associee.bluetoothServiceClassId;
+  };
+  if (portChoisi && ports.includes(portChoisi) && convient(portChoisi)) return portChoisi;
+  return ports.find(convient);
+}
+
 /** Envoie les octets à l'imprimante associée à ce poste pour ce mode. */
 export async function envoyer(mode: ModeDirect, associee: ImprimanteAssociee | undefined, octets: Uint8Array, vitesse: number): Promise<void> {
   if (!modeDisponible(mode)) throw new ErreurImpression("Ce navigateur ne permet pas ce mode d'impression : utilisez Chrome ou Edge, ou le mode Navigateur.");
@@ -220,7 +262,7 @@ export async function envoyer(mode: ModeDirect, associee: ImprimanteAssociee | u
     }
     if (mode === "serie") {
       const ports = await n.serial!.getPorts();
-      const port = ports.find((p) => associee && correspond(associee, p.getInfo().usbVendorId, p.getInfo().usbProductId));
+      const port = associee && portAssocie(ports, associee);
       if (!port) throw new ErreurImpression("Port série introuvable : branchez l'imprimante, ou associez-la dans les réglages d'impression.");
       return await envoyerSerie(port, octets, vitesse);
     }
@@ -245,4 +287,6 @@ export async function envoyer(mode: ModeDirect, associee: ImprimanteAssociee | u
 /** Pour les tests. */
 export function oublierBluetooth(): void {
   appareilBle = null;
+  portChoisi = null;
+  portOuvert = null;
 }

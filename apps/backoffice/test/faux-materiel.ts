@@ -17,7 +17,7 @@ const concat = (morceaux: Uint8Array[]) => Uint8Array.from(morceaux.flatMap((m) 
 
 export interface OptionsFauxMateriel {
   /** Ports série présents : USB-série (identifiants USB) et/ou Bluetooth (aucun). */
-  ports?: ("usb" | "bluetooth")[];
+  ports?: ("usb" | "bluetooth" | "chrome-bt")[];
   /** Imprimante BLE qui n'accepte que l'écriture sans accusé de réception. */
   bleSansReponse?: boolean;
 }
@@ -80,19 +80,27 @@ export function fauxMateriel(
     },
   });
 
-  const port = (genre: "usb" | "bluetooth") => {
-    const morceaux: Uint8Array[] = [];
+  // usb : adaptateur USB-série ; bluetooth : port du système (rfcomm, COM) ;
+  // chrome-bt : port Bluetooth ouvert par Chrome lui-même.
+  const port = (genre: "usb" | "bluetooth" | "chrome-bt") => {
+    const nom = genre === "usb" ? "serie" : genre === "bluetooth" ? "serie-bt" : "serie-chrome";
     return {
-      getInfo: () => (genre === "usb" ? { usbVendorId: 0x1a86, usbProductId: 0x7523 } : {}),
+      getInfo: () =>
+        genre === "usb" ? { usbVendorId: 0x1a86, usbProductId: 0x7523 } : genre === "chrome-bt" ? { bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb" } : {},
       writable: null as WritableStream<Uint8Array> | null,
       async open(o: { baudRate: number }) {
         echouer();
-        etat.journal.push(`serie${genre === "usb" ? "" : "-bt"}:open:${o.baudRate}`);
-        this.writable = new WritableStream({ write: (m) => void morceaux.push(m) });
+        etat.journal.push(`${nom}:open:${o.baudRate}`);
+        this.writable = new WritableStream({
+          write: (m) => {
+            echouer();
+            etat.journal.push(`${nom}:ecrit`);
+            etat.recus.push(m);
+          },
+        });
       },
       async close() {
-        etat.journal.push(`serie${genre === "usb" ? "" : "-bt"}:close`);
-        etat.recus.push(concat(morceaux.splice(0)));
+        etat.journal.push(`${nom}:close`);
       },
     };
   };
