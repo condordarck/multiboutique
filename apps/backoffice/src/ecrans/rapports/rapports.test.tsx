@@ -22,7 +22,7 @@ const RAPPORT = {
     { mode_paiement: "especes", nb: 2, ca: 750 },
     { mode_paiement: "mobile_money", nb: 1, ca: 250 },
   ],
-  top_produits: [{ nom: "Riz 25 kg", qte: 40, ca: 880 }],
+  produits_vendus: [{ nom: "Riz 25 kg", qte: 40, ca: 880 }],
   reservations: { nb: 2, montant: 60 },
   vendeur: null,
   produit: null,
@@ -53,8 +53,26 @@ describe("rapports", () => {
     const modes = screen.getByRole("region", { name: "Modes de paiement" });
     expect(within(modes).getByText("Espèces")).toBeTruthy();
     expect(within(modes).getByRole("meter", { name: "Mobile Money" }).getAttribute("aria-valuenow")).toBe("25");
-    expect(within(screen.getByRole("table", { name: "Top produits (CA)" })).getByText("Riz 25 kg")).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: "Top 10 produits (CA)" })).getByText("Riz 25 kg")).toBeTruthy();
     expect(tuile("Réservations créées").textContent).toContain("2");
+    await sansViolation(container);
+  });
+
+  it("produits vendus : top 10 par défaut, ou la liste complète", async () => {
+    api = fauxApi();
+    connecte(api, utilisateur({ role: "gerant" }));
+    api.repondre("GET", `/boutiques/${BOUTIQUE_1}`, 200, BOUTIQUE_DETAIL);
+    const produits = Array.from({ length: 12 }, (_, i) => ({ nom: `Produit ${i + 1}`, qte: 1, ca: 100 - i }));
+    api.repondre("GET", `/boutiques/${BOUTIQUE_1}/rapports?periode=mois`, 200, { ...RAPPORT, produits_vendus: produits });
+    const { container } = rendreApp(PAGE);
+    const top = await screen.findByRole("table", { name: "Top 10 produits (CA)" });
+    expect(within(top).getAllByRole("row")).toHaveLength(11);
+    expect(within(top).queryByText("Produit 11")).toBeNull();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Tous (12)" }));
+    const tous = screen.getByRole("table", { name: "Produits vendus (CA)" });
+    expect(within(tous).getAllByRole("row")).toHaveLength(13);
+    expect(within(tous).getByText("Produit 12")).toBeTruthy();
     await sansViolation(container);
   });
 

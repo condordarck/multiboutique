@@ -1,5 +1,5 @@
 import type { Rapport } from "@multiboutique/shared";
-import { Bouton, Carte, Champ, ListeAdaptative, EtatVide, Selecteur, TuileChiffre } from "@multiboutique/ui";
+import { Bouton, Carte, Champ, ChoixSegmente, ListeAdaptative, EtatVide, Selecteur, TuileChiffre } from "@multiboutique/ui";
 import { useState, type FormEvent } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { useMonnaie } from "../../api/generales";
@@ -15,6 +15,9 @@ const PERIODES = [
   { valeur: "annee", libelle: "Annuel" },
   { valeur: "personnalisee", libelle: "Personnalisée" },
 ];
+
+/** Produits affichés par défaut : les plus gros chiffres d'affaires. */
+const TOP = 10;
 
 const jj = (d: Date) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 
@@ -49,6 +52,7 @@ export function Rapports() {
   const produit = parametres.get("produit") ?? "";
   const rapport = useRapport(boutiqueId, { periode, debut, fin, vendeur, produit });
   const [saisie, setSaisie] = useState({ periode, debut, fin, vendeur, produit });
+  const [tousProduits, setTousProduits] = useState(false);
   const vendeurs = (rapport.data?.vendeurs ?? []).map((v) => ({ valeur: v.id, libelle: v.nom }));
   const produits = (rapport.data?.produits ?? []).map((p) => ({ valeur: p.id, libelle: p.nom }));
 
@@ -164,10 +168,28 @@ export function Rapports() {
                     </ul>
                   )}
                 </Carte>
-                <Carte titre="Top produits (CA)" niveauTitre={3}>
+                <Carte
+                  titre={tousProduits ? "Produits vendus (CA)" : `Top ${TOP} produits (CA)`}
+                  niveauTitre={3}
+                  className={tousProduits ? "bureau:col-span-2" : undefined}
+                  action={
+                    r.produits_vendus.length > TOP && (
+                      <ChoixSegmente
+                        legende="Produits affichés"
+                        className="print:hidden"
+                        options={[
+                          { valeur: "top", libelle: `Top ${TOP}` },
+                          { valeur: "tous", libelle: `Tous (${r.produits_vendus.length})` },
+                        ]}
+                        valeur={tousProduits ? "tous" : "top"}
+                        onChange={(v) => setTousProduits(v === "tous")}
+                      />
+                    )
+                  }
+                >
                   <ListeAdaptative
-                    legende="Top produits (CA)"
-                    lignes={r.top_produits}
+                    legende={tousProduits ? "Produits vendus (CA)" : `Top ${TOP} produits (CA)`}
+                    lignes={tousProduits ? r.produits_vendus : r.produits_vendus.slice(0, TOP)}
                     cleLigne={(p) => p.nom}
                     vide={<EtatVide message="Aucune vente sur cette période" />}
                     colonnes={[

@@ -406,7 +406,7 @@ export const lecturesBoutique: FastifyPluginAsync<{ db: Db }> = async (app, { db
         AND ($4::uuid IS NULL OR v.vendeur_id = $4::uuid)
         AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM lignes_vente lv WHERE lv.vente_id = v.id AND lv.produit_id = $5::uuid))
     )`;
-    const [totaux, parJour, parMode, topProduits, reservations, vendeurs, produits] = await Promise.all([
+    const [totaux, parJour, parMode, produitsVendus, reservations, vendeurs, produits] = await Promise.all([
       db.query(
         `${retenues}
          SELECT COUNT(*) AS nb_ventes,
@@ -439,7 +439,7 @@ export const lecturesBoutique: FastifyPluginAsync<{ db: Db }> = async (app, { db
          JOIN v ON v.id = lv.vente_id
          JOIN produits p ON p.id = lv.produit_id
          WHERE $5::uuid IS NULL OR lv.produit_id = $5::uuid
-         GROUP BY p.nom ORDER BY 3 DESC LIMIT 10`,
+         GROUP BY p.id, p.nom ORDER BY 3 DESC, 1`,
         valeurs
       ),
       // Une réservation n'a pas de vendeur : seul le filtre produit s'y applique.
@@ -480,7 +480,7 @@ export const lecturesBoutique: FastifyPluginAsync<{ db: Db }> = async (app, { db
       totaux: { ...t, panier_moyen: t.nb_ventes > 0 ? t.ca / t.nb_ventes : 0 },
       par_jour: parJour.rows,
       par_mode: parMode.rows,
-      top_produits: topProduits.rows,
+      produits_vendus: produitsVendus.rows,
       reservations: reservations.rows[0],
       vendeurs: vendeurs.rows,
       produits: produits.rows,

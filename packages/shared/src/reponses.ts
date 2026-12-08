@@ -229,7 +229,8 @@ export interface Rapport {
   totaux: { nb_ventes: number; ca: number; remises: number; nb_promos: number; panier_moyen: number };
   par_jour: { jour: string; nb: number; ca: number }[];
   par_mode: { mode_paiement: string; nb: number; ca: number }[];
-  top_produits: { nom: string; qte: number; ca: number }[];
+  /** Tous les produits vendus sur la période, du plus gros chiffre d'affaires au plus petit. */
+  produits_vendus: { nom: string; qte: number; ca: number }[];
   reservations: { nb: number; montant: number };
   /** Choix des filtres : vendeurs ayant vendu, produits vendus dans la boutique. */
   vendeurs: { id: string; nom: string }[];

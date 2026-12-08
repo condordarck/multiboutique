@@ -137,7 +137,7 @@ describe("lectures par boutique : contenu", () => {
     expect(mois.periode).toBe("mois");
     expect(mois.totaux).toMatchObject({ nb_ventes: 1, ca: 10 });
     expect(mois.par_mode).toEqual([{ mode_paiement: "especes", nb: 1, ca: 10 }]);
-    expect(mois.top_produits).toEqual([{ nom: "Riz 25 kg", qte: 1, ca: 10 }]);
+    expect(mois.produits_vendus).toEqual([{ nom: "Riz 25 kg", qte: 1, ca: 10 }]);
     expect(mois.reservations).toEqual({ nb: 1, montant: 10 });
     expect(mois.par_jour).toHaveLength(1);
     for (const periode of ["jour", "semaine", "annee"]) {
@@ -176,6 +176,10 @@ describe("lectures par boutique : contenu", () => {
     expect(tout.totaux).toMatchObject({ nb_ventes: 2, ca: 30 });
     expect(tout.vendeurs).toHaveLength(2);
     expect(tout.produits.map((p: { nom: string }) => p.nom)).toEqual(["Huile 1 L", "Riz 25 kg"]);
+    expect(tout.produits_vendus).toEqual([
+      { nom: "Riz 25 kg", qte: 2, ca: 20 },
+      { nom: "Huile 1 L", qte: 2, ca: 10 },
+    ]);
 
     const parVendeur = await Promise.all(
       tout.vendeurs.map(async (v: { id: string }) => (await lire("gerant", b1(`/rapports?vendeur=${v.id}`))).json())
@@ -186,7 +190,7 @@ describe("lectures par boutique : contenu", () => {
 
     const huile = (await lire("gerant", b1(`/rapports?produit=${autre}`))).json();
     expect(huile.totaux).toMatchObject({ nb_ventes: 1, ca: 10, remises: 0 });
-    expect(huile.top_produits).toEqual([{ nom: "Huile 1 L", qte: 2, ca: 10 }]);
+    expect(huile.produits_vendus).toEqual([{ nom: "Huile 1 L", qte: 2, ca: 10 }]);
     expect(huile.par_mode).toEqual([{ mode_paiement: "carte", nb: 1, ca: 10 }]);
     expect(huile.reservations).toEqual({ nb: 0, montant: 0 });
     const riz = (await lire("gerant", b1(`/rapports?produit=${produit}`))).json();
