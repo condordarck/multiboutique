@@ -1,7 +1,8 @@
-import { aPermission, identifiant } from "@multiboutique/shared";
+import { aPermission, identifiant, type Rapport } from "@multiboutique/shared";
 import { ErreurMetier, type Db, type Utilisateur } from "@multiboutique/metier";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
-import { parametre, route } from "../routes/registre";
+import { type ContexteRapport, nomFichierRapport, rapportEnExcel, rapportEnPdf } from "../exports/rapport";
+import { Fichier, parametre, route } from "../routes/registre";
 import { bornesPeriode, boutiqueActive, estPeriode, exigerLecture } from "./commun";
 
 // Lectures des pages /dashboard/[boutiqueId]/* : SQL repris de chaque page.
@@ -9,6 +10,8 @@ import { bornesPeriode, boutiqueActive, estPeriode, exigerLecture } from "./comm
 // une permission de lecture, d'autres non (parité avec le monolithe).
 
 const requete = <T extends Record<string, string | undefined>>(r: FastifyRequest) => r.query as T;
+
+type ParametresRapport = { periode?: string; debut?: string; fin?: string; vendeur?: string; produit?: string };
 
 /** Le coût de revient et son détail ne sont visibles qu'avec prix:gerer, quelle que soit la lecture. */
 function masquerCout<T extends Record<string, unknown>>(u: Utilisateur, lignes: T[]) {
@@ -372,10 +375,8 @@ export const lecturesBoutique: FastifyPluginAsync<{ db: Db }> = async (app, { db
   });
 
   // rapports/page.tsx:45-88,143-185, bornes calculées par la base.
-  lecture("/rapports", async (r, u) => {
-    const id = b(r);
-    exigerLecture(u, id, "rapports:voir");
-    const q = requete<{ periode?: string; debut?: string; fin?: string; vendeur?: string; produit?: string }>(r);
+  // Bornes en Date : sérialisées en chaînes ISO dans la réponse JSON.
+  const calculerRapport = async (id: string, q: ParametresRapport): Promise<Omit<Rapport, "debut" | "fin"> & { debut: Date; fin: Date }> => {
     const periode = estPeriode(q.periode) || q.periode === "personnalisee" ? q.periode : "mois";
     let bornes: { debut: Date; fin: Date };
     const dateValide = (d?: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
@@ -485,5 +486,34 @@ export const lecturesBoutique: FastifyPluginAsync<{ db: Db }> = async (app, { db
       vendeurs: vendeurs.rows,
       produits: produits.rows,
     };
+  };
+
+  lecture("/rapports", async (r, u) => {
+    exigerLecture(u, b(r), "rapports:voir");
+    return calculerRapport(b(r), requete<ParametresRapport>(r));
+  });
+
+  // Le rapport affiché, en fichier : PDF (A4) ou classeur Excel.
+  lecture("/rapports/export", async (r, u) => {
+    const id = b(r);
+    exigerLecture(u, id, "rapports:voir");
+    const q = requete<ParametresRapport & { format?: string }>(r);
+    if (q.format !== "pdf" && q.format !== "xlsx") throw new ErreurMetier("Format attendu : pdf ou xlsx", 400);
+    const rapport = await calculerRapport(id, q);
+    const { rows } = await db.query(
+      `SELECT b.nom AS boutique,
+              COALESCE((SELECT valeur FROM parametres WHERE cle = 'monnaie'), '$') AS monnaie,
+              to_char($2::timestamptz, 'DD/MM/YYYY') AS debut,
+              to_char($3::timestamptz - interval '1 day', 'DD/MM/YYYY') AS dernier,
+              to_char($2::timestamptz, 'YYYY-MM-DD') AS debut_iso,
+              to_char(now(), 'DD/MM/YYYY') AS genere_le
+       FROM boutiques b WHERE b.id = $1`,
+      [id, rapport.debut, rapport.fin]
+    );
+    const contexte = rows[0] as ContexteRapport;
+    const nom = nomFichierRapport(contexte, rapport.periode);
+    return q.format === "pdf"
+      ? new Fichier(await rapportEnPdf(rapport, contexte), "application/pdf", `${nom}.pdf`)
+      : new Fichier(await rapportEnExcel(rapport, contexte), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", `${nom}.xlsx`);
   });
 };

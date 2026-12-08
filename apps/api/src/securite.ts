@@ -34,6 +34,8 @@ const plugin: FastifyPluginAsync<{ config: Config }> = async (app, { config }) =
     origin: [config.origines.www, config.origines.backoffice],
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE"],
+    // Nom des fichiers exportés, lu par le front.
+    exposedHeaders: ["content-disposition"],
   });
 
   app.decorateRequest("audience", null);

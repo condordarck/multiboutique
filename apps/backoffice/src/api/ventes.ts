@@ -36,10 +36,6 @@ export const creerVente = ({ boutiqueId, ...corps }: NouvelleVente) =>
 export const annulerVente = ({ venteId, motif }: { venteId: string; motif: string }) =>
   appeler<{ success: true; boutique_id: string }>("POST", `/ventes/${venteId}/annulation`, { motif });
 
-export const LIBELLES_PAIEMENT: Record<string, string> = {
-  especes: "Espèces",
-  mobile_money: "Mobile Money",
-  carte: "Carte",
-};
+export { LIBELLES_PAIEMENT } from "@multiboutique/shared";
 
 export const SERVICES_VENTES = { creerVente, annulerVente };

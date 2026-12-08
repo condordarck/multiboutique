@@ -1,5 +1,5 @@
 // Briques communes aux deux PWA (backoffice et vitrine).
-export { appeler, ErreurApi, EVENEMENT_SESSION_EXPIREE, televerser, URL_API, urlImage, type Methode } from "./api/client";
+export { appeler, ErreurApi, EVENEMENT_SESSION_EXPIREE, telechargerFichier, televerser, URL_API, urlImage, type Methode } from "./api/client";
 export { CLE_PARAMETRES, useMonnaie, useParametres } from "./api/parametres";
 export { accueilDu, retourSain } from "./session/redirection";
 export {

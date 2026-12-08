@@ -28,6 +28,15 @@ declare module "fastify" {
 
 type UtilisateurSelon<G extends Garde> = G extends "public" ? Utilisateur | null : Utilisateur;
 
+/** Réponse en fichier à télécharger (export), au lieu de JSON. */
+export class Fichier {
+  constructor(
+    readonly contenu: Buffer,
+    readonly type: string,
+    readonly nom: string
+  ) {}
+}
+
 /** Déclare une route : garde appliquée, entrée inscrite au registre. */
 export function route<G extends Garde>(
   app: FastifyInstance,
@@ -47,6 +56,14 @@ export function route<G extends Garde>(
     handler: async (requete, reponse) => {
       const utilisateur = garder(requete, entree.garde) as UtilisateurSelon<G>;
       const resultat = await gerer(requete, utilisateur);
+      if (resultat instanceof Fichier) {
+        return reponse
+          .code(statut)
+          .header("content-type", resultat.type)
+          .header("content-disposition", `attachment; filename="${resultat.nom}"`)
+          .header("cache-control", "no-store")
+          .send(resultat.contenu);
+      }
       return reponse.code(statut).send(resultat);
     },
   });

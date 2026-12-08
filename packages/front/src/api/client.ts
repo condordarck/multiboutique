@@ -58,6 +58,24 @@ export async function appeler<T>(methode: Methode, chemin: string, corps?: unkno
   return lire<T>(chemin, reponse);
 }
 
+/**
+ * Télécharge un fichier produit par l'API (export) et l'enregistre sous le
+ * nom donné par l'API (en-tête Content-Disposition), sinon `nomParDefaut`.
+ */
+export async function telechargerFichier(chemin: string, nomParDefaut: string): Promise<void> {
+  const reponse = await envoyer(chemin, { method: "GET" });
+  // Une erreur arrive en JSON : lire() la transforme en ErreurApi.
+  if (!reponse.ok) await lire(chemin, reponse);
+  const nom = /filename="([^"]+)"/.exec(reponse.headers.get("content-disposition") ?? "")?.[1] ?? nomParDefaut;
+  const url = URL.createObjectURL(await reponse.blob());
+  const lien = document.createElement("a");
+  lien.href = url;
+  lien.download = nom;
+  lien.click();
+  // Laisse au navigateur le temps de démarrer le téléchargement.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** Envoie une image ; le navigateur fixe lui-même le type multipart et sa frontière. */
 export async function televerser(fichier: File): Promise<{ url: string }> {
   const donnees = new FormData();

@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { creerBaseDeTest, type BaseDeTest } from "../../test/base";
 import { BOUTIQUES, CONFIG_TEST, creerClient, creerCompte, creerProduit, ecriture, ORIGINES, seConnecter } from "../../test/fixtures";
+import { strFromU8, unzipSync } from "fflate";
 import { construireApp } from "../app";
 
 let base: BaseDeTest;
@@ -59,6 +60,7 @@ describe("lectures par boutique : accès", () => {
     ["/prix-conseilles", "vendeur"],
     ["/codes-promo", "vendeur"],
     ["/rapports", "magasinier"],
+    ["/rapports/export?format=pdf", "vendeur"],
   ])("%s : refusé sans la permission de lecture (%s)", async (chemin, qui) => {
     expect((await lire(qui, b1(chemin))).statusCode).toBe(403);
     expect((await lire("gerant", b1(chemin))).statusCode).toBe(200);
@@ -147,6 +149,35 @@ describe("lectures par boutique : contenu", () => {
     expect(new Date(inversee.debut).getMonth()).toBe(0);
     const passee = (await lire("gerant", b1("/rapports?periode=personnalisee&debut=2020-01-01&fin=2020-12-31"))).json();
     expect(passee.totaux.nb_ventes).toBe(0);
+  });
+
+  it("rapports : export PDF et Excel du rapport, liste complète des produits", async () => {
+    const pdf = await lire("gerant", b1("/rapports/export?format=pdf&periode=mois"));
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.headers["content-type"]).toBe("application/pdf");
+    expect(pdf.headers["content-disposition"]).toMatch(/^attachment; filename="rapport-[a-z0-9-]+-mois-\d{4}-\d{2}-01\.pdf"$/);
+    expect(pdf.headers["access-control-expose-headers"]).toMatch(/content-disposition/i);
+    const textePdf = pdf.rawPayload.toString("latin1");
+    expect(textePdf.startsWith("%PDF-")).toBe(true);
+    for (const attendu of ["Rapport mensuel - ", "Produits vendus \\(1\\)", "Riz 25 kg", "Esp\xe8ces", "Page 1 / 1"]) {
+      expect(textePdf, attendu).toContain(attendu);
+    }
+
+    const xlsx = await lire("gerant", b1("/rapports/export?format=xlsx&periode=mois"));
+    expect(xlsx.statusCode).toBe(200);
+    expect(xlsx.headers["content-type"]).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(xlsx.headers["content-disposition"]).toMatch(/\.xlsx"$/);
+    const fichiers = unzipSync(new Uint8Array(xlsx.rawPayload));
+    const classeur = strFromU8(fichiers["xl/workbook.xml"]!);
+    for (const feuille of ["Synthèse", "Ventes par jour", "Modes de paiement", "Produits vendus"]) expect(classeur).toContain(feuille);
+    const textes = Object.entries(fichiers)
+      .filter(([nom]) => nom.startsWith("xl/"))
+      .map(([, contenu]) => strFromU8(contenu))
+      .join("");
+    expect(textes).toContain("Riz 25 kg");
+    expect(textes).toContain("Rapport mensuel — ");
+
+    expect((await lire("gerant", b1("/rapports/export?format=doc"))).statusCode).toBe(400);
   });
 
   it("rapports : la date « Du » choisit le jour, la semaine, le mois ou l'année", async () => {

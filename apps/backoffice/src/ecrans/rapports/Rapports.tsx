@@ -1,12 +1,11 @@
-import type { Rapport } from "@multiboutique/shared";
+import { libellePaiement, titreRapport, type Rapport } from "@multiboutique/shared";
 import { Bouton, Carte, Champ, ChoixSegmente, ListeAdaptative, EtatVide, Selecteur, TuileChiffre } from "@multiboutique/ui";
 import { useState, type FormEvent } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { useMonnaie } from "../../api/generales";
-import { useRapport } from "../../api/rapports";
+import { exporterRapport, useRapport } from "../../api/rapports";
 import { useBoutique } from "../../api/tableaux";
-import { LIBELLES_PAIEMENT } from "../../api/ventes";
-import { EnTeteEcran, formatMontant, formatNombre, Lecture } from "@multiboutique/front";
+import { EnTeteEcran, ErreurApi, formatMontant, formatNombre, Lecture } from "@multiboutique/front";
 
 const PERIODES = [
   { valeur: "jour", libelle: "Journalier" },
@@ -21,23 +20,8 @@ const TOP = 10;
 
 const jj = (d: Date) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 
-/** Titre du rapport, comme etiquettes() du monolithe ; la fin renvoyée par l'API est exclue. */
-function titre(r: Rapport): string {
-  const debut = new Date(r.debut);
-  const dernier = new Date(new Date(r.fin).getTime() - 86_400_000);
-  switch (r.periode) {
-    case "jour":
-      return `Rapport journalier — ${jj(debut)}`;
-    case "semaine":
-      return `Rapport hebdomadaire — ${jj(debut)} au ${jj(dernier)}`;
-    case "mois":
-      return `Rapport mensuel — ${jj(debut)} au ${jj(dernier)}`;
-    case "annee":
-      return `Rapport annuel — ${debut.getFullYear()}`;
-    default:
-      return `Rapport personnalisé — ${jj(debut)} au ${jj(dernier)}`;
-  }
-}
+/** Titre du rapport ; la fin renvoyée par l'API est exclue. */
+const titre = (r: Rapport) => titreRapport(r.periode, jj(new Date(r.debut)), jj(new Date(new Date(r.fin).getTime() - 86_400_000)));
 
 /** Rapports de période (app/(dashboard)/dashboard/[boutiqueId]/rapports/page.tsx). */
 export function Rapports() {
@@ -53,8 +37,20 @@ export function Rapports() {
   const rapport = useRapport(boutiqueId, { periode, debut, fin, vendeur, produit });
   const [saisie, setSaisie] = useState({ periode, debut, fin, vendeur, produit });
   const [tousProduits, setTousProduits] = useState(false);
+  const [exportation, setExportation] = useState<{ enCours: "pdf" | "xlsx" | null; erreur: string | null }>({ enCours: null, erreur: null });
   const vendeurs = (rapport.data?.vendeurs ?? []).map((v) => ({ valeur: v.id, libelle: v.nom }));
   const produits = (rapport.data?.produits ?? []).map((p) => ({ valeur: p.id, libelle: p.nom }));
+
+  /** Exporte le rapport affiché (celui de l'adresse), pas la saisie en cours. */
+  async function exporter(format: "pdf" | "xlsx") {
+    setExportation({ enCours: format, erreur: null });
+    try {
+      await exporterRapport(boutiqueId, { periode, debut, fin, vendeur, produit }, format);
+      setExportation({ enCours: null, erreur: null });
+    } catch (e) {
+      setExportation({ enCours: null, erreur: e instanceof ErreurApi ? e.message : "Export impossible." });
+    }
+  }
 
   function generer(evenement: FormEvent) {
     evenement.preventDefault();
@@ -90,13 +86,24 @@ export function Rapports() {
           />
           <div className="flex flex-wrap gap-3 tablette:col-span-3">
             <Bouton type="submit">Générer le rapport</Bouton>
+            <Bouton variante="secondaire" chargement={exportation.enCours === "pdf"} disabled={!rapport.data} onClick={() => void exporter("pdf")}>
+              Télécharger en PDF
+            </Bouton>
+            <Bouton variante="secondaire" chargement={exportation.enCours === "xlsx"} disabled={!rapport.data} onClick={() => void exporter("xlsx")}>
+              Télécharger en Excel
+            </Bouton>
             <Bouton variante="secondaire" onClick={() => window.print()}>
-              Imprimer / PDF
+              Imprimer
             </Bouton>
           </div>
+          {exportation.erreur && (
+            <p role="alert" className="m-0 font-semibold text-danger tablette:col-span-3">
+              {exportation.erreur}
+            </p>
+          )}
         </form>
         <p className="m-0 text-mention text-texte-discret">
-          Astuce : la date « Du » choisit le jour, la semaine, le mois ou l'année du rapport (aujourd'hui sinon) ; pour une période précise, choisissez « Personnalisée » et renseignez « Du » / « Au ». Vendeur et produit restreignent le rapport aux ventes concernées.
+          Astuce : la date « Du » choisit le jour, la semaine, le mois ou l'année du rapport (aujourd'hui sinon) ; pour une période précise, choisissez « Personnalisée » et renseignez « Du » / « Au ». Vendeur et produit restreignent le rapport aux ventes concernées. Les fichiers PDF et Excel reprennent le rapport généré, avec tous les produits vendus.
         </p>
       </Carte>
 
@@ -144,7 +151,7 @@ export function Rapports() {
                     <ul className="m-0 flex list-none flex-col gap-3 p-0">
                       {r.par_mode.map((m) => {
                         const part = ca > 0 ? (Number(m.ca) / ca) * 100 : 0;
-                        const libelle = LIBELLES_PAIEMENT[m.mode_paiement] ?? (m.mode_paiement === "autre" ? "Autre" : m.mode_paiement);
+                        const libelle = libellePaiement(m.mode_paiement);
                         return (
                           <li key={m.mode_paiement} className="flex flex-col gap-1">
                             <span className="flex justify-between gap-3 text-libelle">

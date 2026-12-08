@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sansViolation } from "@multiboutique/front/test/axe";
 import { fauxApi, type FauxApi } from "@multiboutique/front/test/faux-api";
 import { BOUTIQUE_DETAIL } from "../../../test/donnees";
@@ -74,6 +74,27 @@ describe("rapports", () => {
     expect(within(tous).getAllByRole("row")).toHaveLength(13);
     expect(within(tous).getByText("Produit 12")).toBeTruthy();
     await sansViolation(container);
+  });
+
+  it("télécharge le rapport affiché en PDF ou en Excel, généré par l'API", async () => {
+    preparer();
+    const export_ = (format: string) => `/boutiques/${BOUTIQUE_1}/rapports/export?periode=mois&format=${format}`;
+    api.repondre("GET", export_("pdf"), 200, "%PDF");
+    api.repondre("GET", export_("xlsx"), 403, { erreur: "Permission insuffisante" });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:rapport"), revokeObjectURL: vi.fn() }));
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    rendreApp(PAGE);
+    await screen.findByRole("heading", { level: 2, name: /Rapport mensuel/ });
+
+    await userEvent.click(screen.getByRole("button", { name: "Télécharger en PDF" }));
+    await waitFor(() => expect(clic).toHaveBeenCalledTimes(1));
+    expect((clic.mock.contexts[0] as HTMLAnchorElement).download).toBe("rapport.pdf");
+    expect(api.appels().some((a) => a.chemin === export_("pdf") && a.credentials === "include")).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Télécharger en Excel" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Permission insuffisante");
+    expect(clic).toHaveBeenCalledTimes(1);
+    clic.mockRestore();
   });
 
   it("la période choisie part à l'API et reste dans l'adresse", async () => {
