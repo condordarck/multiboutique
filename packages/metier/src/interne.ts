@@ -195,3 +195,21 @@ export async function creerComptesParDefaut(
   }
   return crees;
 }
+
+/**
+ * Code produit généré : code de la catégorie (PRD sans catégorie), tiret,
+ * numéro sur 4 chiffres qui suit le plus grand déjà pris (EPI-0003).
+ */
+export async function genererCodeProduit(client: Requeteur, categorieId: string | null): Promise<string> {
+  const { rows: prefixRows } = await client.query(
+    `SELECT COALESCE((SELECT code FROM categories WHERE id = $1), 'PRD') AS prefix`,
+    [categorieId]
+  );
+  const prefix = prefixRows[0].prefix;
+  const { rows: last } = await client.query(
+    `SELECT code FROM produits WHERE code LIKE $1 ORDER BY code DESC LIMIT 1`,
+    [`${prefix}-%`]
+  );
+  const seq = last.length ? parseInt(last[0].code.split("-").pop(), 10) + 1 : 1;
+  return `${prefix}-${String(seq).padStart(4, "0")}`;
+}

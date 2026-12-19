@@ -2,6 +2,7 @@ import * as metier from "@multiboutique/metier";
 import {
   schemaApplicationPrixConseilles,
   schemaCreationProduit,
+  schemaImportProduits,
   schemaModificationProduit,
   schemaMouvementStock,
   schemaPrix,
@@ -21,6 +22,17 @@ export const routesCatalogue: FastifyPluginAsync<{ db: metier.Db }> = async (app
     gerer: (r, u) => {
       const { produit, prix_vente, cout_revient, detail_cout } = schemaCreationProduit.parse(r.body);
       return metier.creerProduit(db, u, parametre(r, "boutiqueId"), produit, prix_vente, cout_revient, detail_cout);
+    },
+  });
+
+  route(app, {
+    methode: "POST",
+    chemin: "/boutiques/:boutiqueId/produits/import",
+    garde: "boutique",
+    service: "importerProduits",
+    gerer: (r, u) => {
+      const { simulation, lignes } = schemaImportProduits.parse(r.body);
+      return metier.importerProduits(db, u, parametre(r, "boutiqueId"), lignes, simulation);
     },
   });
 

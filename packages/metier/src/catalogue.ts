@@ -2,7 +2,7 @@ import { aPermission, calculerCoutRevient, type DetailCout, type ProduitFormData
 import { exigerAccesBoutique, peutAccederBoutique } from "./acces";
 import type { Db, Utilisateur } from "./contexte";
 import { ErreurMetier } from "./erreurs";
-import { insererMouvementWithClient, type Requeteur } from "./interne";
+import { genererCodeProduit, insererMouvementWithClient, type Requeteur } from "./interne";
 
 // Produits, stock et prix : repris de lib/actions/index.ts, SQL inchangé.
 
@@ -87,17 +87,7 @@ export async function creerProduit(db: Db, user: Utilisateur,
       );
       if (dupe.length > 0) throw new ErreurMetier("Ce code produit existe déjà");
     } else {
-      const { rows: prefixRows } = await client.query(
-        `SELECT COALESCE((SELECT code FROM categories WHERE id = $1), 'PRD') AS prefix`,
-        [data.categorie_id || null]
-      );
-      const prefix = prefixRows[0].prefix;
-      const { rows: last } = await client.query(
-        `SELECT code FROM produits WHERE code LIKE $1 ORDER BY code DESC LIMIT 1`,
-        [`${prefix}-%`]
-      );
-      const seq = last.length ? parseInt(last[0].code.split("-").pop(), 10) + 1 : 1;
-      code = `${prefix}-${String(seq).padStart(4, "0")}`;
+      code = await genererCodeProduit(client, data.categorie_id || null);
     }
 
     let produitId: string;

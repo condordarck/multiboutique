@@ -370,3 +370,25 @@ export interface ReservationClient {
   created_at: string;
   date_retrait_prevue: string | null;
 }
+
+/** Sort d'une ligne du fichier importé. */
+export type ActionImport = "creation" | "mise_a_jour" | "inchange" | "erreur";
+
+/** POST /boutiques/:boutiqueId/produits/import */
+export interface CompteRenduImport {
+  /** true : rien n'a été enregistré, le compte rendu dit ce que ferait l'import. */
+  simulation: boolean;
+  resume: Record<ActionImport, number>;
+  /** Catégories absentes de la base, créées par l'import. */
+  categories_creees: string[];
+  lignes: {
+    ligne: number;
+    nom: string;
+    code: string | null;
+    action: ActionImport;
+    /** Changements d'un produit existant (« prix de vente », « catégorie »…). */
+    changements: string[];
+    avertissements: string[];
+    erreur: string | null;
+  }[];
+}

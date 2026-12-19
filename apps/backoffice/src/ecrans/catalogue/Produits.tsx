@@ -8,6 +8,7 @@ import { creerProduit, disponible, entrerStock, modifierPrix, modifierProduit, u
 import { correspond, EnTeteEcran, ErreurApi, formatMontant, formatNombre, formatPourcentage, Formulaire, lireEntier, lireNombre, ListeChargee, televerser, urlImage, useEcriture, useSession } from "@multiboutique/front";
 import { useMonnaie } from "../../api/generales";
 import { useBoutique } from "../../api/tableaux";
+import { ImportProduits } from "./ImportProduits";
 import { DetailCoutRevient, lireDetail, saisieDe, type SaisieCout } from "./DetailCout";
 
 /** Catalogue et prix de la boutique (app/(dashboard)/dashboard/[boutiqueId]/produits/page.tsx). */
@@ -19,6 +20,7 @@ export function Produits() {
   const produits = useProduits(boutiqueId);
   const [recherche, setRecherche] = useState("");
   const [creation, setCreation] = useState(false);
+  const [importOuvert, setImport] = useState(false);
   const [prixDe, setPrixDe] = useState<ProduitBoutique | null>(null);
   const [aModifier, setAModifier] = useState<ProduitBoutique | null>(null);
   const voitCout = peut("prix:gerer");
@@ -34,7 +36,16 @@ export function Produits() {
       <EnTeteEcran
         titre={`Produits — ${boutique.data?.nom ?? ""}`}
         sousTitre="Catalogue et prix de la boutique"
-        actions={peut("produits:gerer") && <Bouton onClick={() => setCreation(true)}>Nouveau produit</Bouton>}
+        actions={
+          gereProduits && (
+            <span className="flex flex-wrap gap-2">
+              <Bouton variante="secondaire" onClick={() => setImport(true)}>
+                Importer
+              </Bouton>
+              <Bouton onClick={() => setCreation(true)}>Nouveau produit</Bouton>
+            </span>
+          )
+        }
       />
       <Carte>
         <Champ libelle="Rechercher un produit" type="recherche" value={recherche} onChange={(e) => setRecherche(e.target.value)} />
@@ -132,6 +143,7 @@ export function Produits() {
           }
         />
       </Carte>
+      {importOuvert && <ImportProduits boutiqueId={boutiqueId} onFermer={() => setImport(false)} />}
       {creation && <NouveauProduit boutiqueId={boutiqueId} onFermer={() => setCreation(false)} />}
       {aModifier && <ModifierProduit boutiqueId={boutiqueId} produit={aModifier} onFermer={() => setAModifier(null)} />}
       {prixDe && <PrixProduit boutiqueId={boutiqueId} produit={prixDe} onFermer={() => setPrixDe(null)} />}

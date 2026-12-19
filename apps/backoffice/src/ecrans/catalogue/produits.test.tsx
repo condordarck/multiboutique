@@ -278,3 +278,80 @@ describe("produits", () => {
     expect(api.ecritures()).toEqual([]);
   });
 });
+
+describe("import de produits", () => {
+  const URL_IMPORT = `/boutiques/${BOUTIQUE_1}/produits/import`;
+  const LIGNE = { changements: [], avertissements: [], erreur: null };
+  const compteRendu = (simulation: boolean) => ({
+    simulation,
+    resume: { creation: 1, mise_a_jour: 1, inchange: 0, erreur: 1 },
+    categories_creees: ["Beurre"],
+    lignes: [
+      { ...LIGNE, ligne: 2, nom: "Golden Penny 1 x 15 kg", code: "BEU02", action: "creation", avertissements: ["Prix de vente à 0 : à compléter"] },
+      { ...LIGNE, ligne: 3, nom: "Riz 25 kg", code: "RIZ-25", action: "mise_a_jour", changements: ["prix de vente"] },
+      { ...LIGNE, ligne: 4, nom: "", code: "X1", action: "erreur", erreur: "Nom manquant" },
+    ],
+  });
+
+  async function classeur() {
+    const { default: writeXlsxFile } = await import("write-excel-file/browser");
+    const lignes = [
+      ["id", "Name", "code", "catégorie", "List price", "Cout"],
+      ["__export__.1", "Golden Penny 1 x 15 kg", "BEU02", "Beurre", 0, 4805],
+      ["__export__.2", "Riz 25 kg", "RIZ-25", "Céréales", 23, 18],
+      ["__export__.3", null, "X1", "Beurre", 5, null],
+    ];
+    const blob = await writeXlsxFile(lignes.map((r) => r.map((v) => (v == null ? null : { value: v }))), { sheet: "Sheet1" }).toBlob();
+    return new File([blob], "Produit (product.template).xlsx");
+  }
+
+  it("analyse le fichier sans rien enregistrer, puis importe après confirmation", async () => {
+    preparer();
+    api.repondreAvec("POST", URL_IMPORT, (corps) => ({ statut: 200, corps: compteRendu((corps as { simulation: boolean }).simulation) }));
+    const { container } = rendreApp(PAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Importer" }));
+    const panneau = screen.getByRole("dialog", { name: "Importer des produits" });
+    await userEvent.upload(within(panneau).getByLabelText("Fichier Excel (.xlsx)"), await classeur());
+
+    expect(await within(panneau).findByRole("heading", { name: "Analyse de « Produit (product.template).xlsx » (feuille Sheet1)" })).toBeTruthy();
+    expect(api.ecritures()).toHaveLength(1);
+    expect(api.ecritures()[0]!.corps).toEqual({
+      simulation: true,
+      lignes: [
+        { ligne: 2, nom: "Golden Penny 1 x 15 kg", code: "BEU02", categorie: "Beurre", prix_vente: 0, cout_revient: 4805 },
+        { ligne: 3, nom: "Riz 25 kg", code: "RIZ-25", categorie: "Céréales", prix_vente: 23, cout_revient: 18 },
+        { ligne: 4, nom: "", code: "X1", categorie: "Beurre", prix_vente: 5, cout_revient: null },
+      ],
+    });
+    expect(within(panneau).getByText("Catégories à créer (1) : Beurre")).toBeTruthy();
+    const lignes = within(panneau).getByRole("table", { name: "Lignes du fichier" });
+    expect(within(lignes).getByText("Nom manquant")).toBeTruthy();
+    expect(within(lignes).getByText("Modifié : prix de vente")).toBeTruthy();
+
+    await userEvent.click(within(panneau).getByLabelText("Seulement les lignes en erreur ou à vérifier"));
+    expect(within(lignes).queryByText("Modifié : prix de vente")).toBeNull();
+    await sansViolation(container);
+
+    await userEvent.click(within(panneau).getByRole("button", { name: "Importer 2 produits" }));
+    expect(await within(panneau).findByRole("heading", { name: "Import enregistré" })).toBeTruthy();
+    expect(api.ecritures()[1]!.corps).toMatchObject({ simulation: false });
+    expect(within(panneau).getByText("Catégories créées (1) : Beurre")).toBeTruthy();
+  });
+
+  it("explique un fichier non reconnu sans appeler l'API", async () => {
+    preparer();
+    rendreApp(PAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Importer" }));
+    const panneau = screen.getByRole("dialog", { name: "Importer des produits" });
+    await userEvent.upload(within(panneau).getByLabelText("Fichier Excel (.xlsx)"), new File(["texte"], "notes.xlsx"));
+    expect((await within(panneau).findByRole("alert")).textContent).toBe("Fichier illisible : choisissez un classeur Excel (.xlsx)");
+    expect(api.ecritures()).toEqual([]);
+  });
+
+  it("un vendeur n'a pas l'import", async () => {
+    preparer("vendeur");
+    rendreApp(PAGE);
+    await screen.findByRole("table", { name: "Produits de la boutique" });
+    expect(screen.queryByRole("button", { name: "Importer" })).toBeNull();
+  });
+});

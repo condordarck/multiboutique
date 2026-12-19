@@ -1,4 +1,4 @@
-import type { CategorieResumee, DetailCout, LigneStock, Mouvement, ProduitBoutique, TypeFrais } from "@multiboutique/shared";
+import type { CategorieResumee, CompteRenduImport, DetailCout, LigneImportProduit, LigneStock, Mouvement, ProduitBoutique, TypeFrais } from "@multiboutique/shared";
 import { useQuery } from "@tanstack/react-query";
 import { appeler } from "@multiboutique/front";
 import { cle } from "./tableaux";
@@ -105,4 +105,8 @@ export const modifierPrix = ({
   detail_cout?: DetailCout;
 }) => appeler<{ success: true }>("PUT", `/boutiques/${boutiqueId}/prix/${produitId}`, corps);
 
-export const SERVICES_CATALOGUE = { creerProduit, modifierProduit, entrerStock, ajusterStock, transfertStock, modifierPrix };
+/** Import d'un fichier de produits ; simulation : compte rendu sans rien enregistrer. */
+export const importerProduits = ({ boutiqueId, ...corps }: { boutiqueId: string; simulation: boolean; lignes: LigneImportProduit[] }) =>
+  appeler<CompteRenduImport>("POST", `/boutiques/${boutiqueId}/produits/import`, corps);
+
+export const SERVICES_CATALOGUE = { creerProduit, modifierProduit, importerProduits, entrerStock, ajusterStock, transfertStock, modifierPrix };

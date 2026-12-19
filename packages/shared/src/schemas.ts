@@ -85,6 +85,34 @@ export const schemaModificationProduit = z.object({
   code: z.string().optional(),
 });
 
+// Import de produits depuis un fichier Excel, lu par le backoffice. Les cellules
+// arrivent telles quelles (nombre ou texte) : le service les lit et signale
+// ligne par ligne ce qui est illisible, au lieu de refuser tout le fichier.
+export const LIGNES_IMPORT_MAX = 2000;
+
+const celluleImport = z.union([z.number(), z.string().max(50)]).nullable().optional();
+
+export const schemaImportProduits = z.object({
+  /** true : tout est vérifié et compté, rien n'est enregistré. */
+  simulation: z.boolean(),
+  lignes: z
+    .array(
+      z.object({
+        /** Numéro de ligne dans le fichier, repris dans le compte rendu. */
+        ligne: z.number().int().positive(),
+        nom: z.string().max(200).default(""),
+        code: z.string().max(50).default(""),
+        categorie: z.string().max(200).default(""),
+        prix_vente: celluleImport,
+        cout_revient: celluleImport,
+      })
+    )
+    .min(1, "Le fichier ne contient aucun produit")
+    .max(LIGNES_IMPORT_MAX, `Au plus ${LIGNES_IMPORT_MAX} produits par import`),
+});
+
+export type LigneImportProduit = z.input<typeof schemaImportProduits>["lignes"][number];
+
 export const schemaMouvementStock = z.object({
   quantite: z.number().int(),
   motif: z.string().default(""),
